@@ -32,9 +32,34 @@ Any static server works (`npx serve`, GitHub Pages, etc.).
 | 🤟 "I love you" sign | **Incendio** | Fire jets from your fingertip |
 | 🤏 Pinch | Grab | Pinch near a feather to carry it around |
 
-Your index fingertip always trails golden wand sparks (silver while a Patronus
-is active). Without a camera, touch or drag with the mouse to draw spark
-trails, tap for bursts, and drag feathers directly.
+### Wave the wand
+
+A wand follows your index finger (or your pointer while dragging) and casts
+from pure motion, no hand pose needed:
+
+| Motion | Spell | Effect |
+| --- | --- | --- |
+| ⚡ Fast flick | **Stupefy** | A scarlet bolt streaks in the flick direction, knocking feathers and flaring candles it hits |
+| ⬆️ Sharp upward flick | **Wingardium Leviosa** | Swish and flick — the feathers leap |
+| 🌀 Trace a circle | **Protego** | A shimmering shield dome blooms |
+
+### Speak the incantation
+
+Press the 🎙 button and say a spell aloud — Web Speech API recognition listens
+for *Lumos, Nox, Expecto Patronum, Wingardium Leviosa, Expelliarmus, Incendio,
+Protego, Stupefy*… and one curse best left unsaid (full-screen green flash).
+Spoken spells fire from wherever your wand currently is.
+
+### Sound
+
+All sound effects are synthesized live with the Web Audio API (oscillators +
+filtered noise) — no audio files. Wand swooshes scale with how fast you wave,
+sparks tinkle as you draw, each spell has its own signature, sounds pan to
+where they happen on screen, and a low night wind plays underneath. The 🔊
+button mutes everything.
+
+Without a camera, touch or drag with the mouse to wave the wand, tap candles
+to make them flare, and drag feathers directly.
 
 ## How it works
 

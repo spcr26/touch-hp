@@ -1,5 +1,8 @@
 // The Wandless Wizard — Harry Potter themed gesture magic
-// MediaPipe GestureRecognizer turns your hand into a wand; touch/mouse works too.
+// MediaPipe GestureRecognizer turns your hand into a wand; touch/mouse works
+// too. Wave the wand (flicks, circles) to cast, or speak the incantation.
+
+import { SFX } from "./audio.js";
 
 // MediaPipe is imported lazily in initRecognizer() so the site still works
 // (touch mode, scene, particles) even when the CDN is unreachable.
@@ -24,6 +27,7 @@ const spellNameEl = document.getElementById("spellName");
 const spellSubEl = document.getElementById("spellSub");
 const hud = document.getElementById("hud");
 const camErrorEl = document.getElementById("camError");
+const voiceStatusEl = document.getElementById("voiceStatus");
 
 let W = 0, H = 0, DPR = Math.min(window.devicePixelRatio || 1, 2);
 
@@ -46,11 +50,14 @@ window.addEventListener("resize", resize);
 const state = {
   light: 0,          // -1 = Nox darkness, 0 = night, +1 = Lumos glow
   lightTarget: 0,
-  leviosa: false,    // feathers rise while true
+  leviosa: false,    // feathers rise while true (gesture held)
+  leviosaUntil: 0,   // ...or until this time (voice / wand-flick casts)
   leviosaHand: null, // {x, y} attraction point
   patronusUntil: 0,
+  flash: null,       // {color: [r,g,b], a} full-screen flash
   started: false,
   cameraOn: false,
+  voiceOn: false,
 };
 
 const COLORS = {
@@ -59,8 +66,11 @@ const COLORS = {
   silver: [185, 220, 245],
   scarlet: [220, 40, 40],
   flame: [255, 110, 20],
-  green: [120, 255, 140],
+  green: [110, 255, 120],
+  shield: [140, 200, 255],
 };
+
+const pan = (x) => (x / W) * 2 - 1; // screen x → stereo pan
 
 // ---------------------------------------------------------------------------
 // Scene: stars, moon, Hogwarts skyline, floating candles
@@ -105,8 +115,15 @@ function initCandles() {
       bobSpeed: 0.4 + Math.random() * 0.5,
       len: 26 + Math.random() * 22,
       flicker: Math.random() * Math.PI * 2,
+      flare: 0, // boosted by taps / Incendio
     });
   }
+}
+
+function flareCandle(c) {
+  c.flare = 1;
+  sparkBurst(c.x, c.y - 8, COLORS.ember, 16, 140, 0.7);
+  SFX.crackle(pan(c.x));
 }
 
 function drawScene(t, dt) {
@@ -185,13 +202,16 @@ function drawScene(t, dt) {
   for (const c of candles) {
     c.bob += c.bobSpeed * dt;
     c.flicker += dt * 9;
+    c.flare = Math.max(0, c.flare - dt * 0.8);
     const y = c.y + Math.sin(c.bob) * 8;
+    c.drawY = y;
     // candle body
     sctx.fillStyle = `rgba(232, 222, 200, ${0.85 * candleA})`;
     sctx.fillRect(c.x - 2.5, y, 5, c.len);
     if (candleA > 0.05) {
       // flame glow
-      const fr = 16 + Math.sin(c.flicker) * 3;
+      const boost = 1 + c.flare * 1.6;
+      const fr = (16 + Math.sin(c.flicker) * 3) * boost;
       const fg = sctx.createRadialGradient(c.x, y - 6, 1, c.x, y - 6, fr);
       fg.addColorStop(0, `rgba(255, 200, 90, ${0.85 * candleA})`);
       fg.addColorStop(0.4, `rgba(255, 150, 40, ${0.28 * candleA})`);
@@ -203,7 +223,7 @@ function drawScene(t, dt) {
       // flame
       sctx.fillStyle = `rgba(255, 226, 150, ${candleA})`;
       sctx.beginPath();
-      sctx.ellipse(c.x, y - 6, 2.2, 4.5 + Math.sin(c.flicker) * 1.2, 0, 0, Math.PI * 2);
+      sctx.ellipse(c.x, y - 6, 2.2 * boost, (4.5 + Math.sin(c.flicker) * 1.2) * boost, 0, 0, Math.PI * 2);
       sctx.fill();
     }
   }
@@ -365,6 +385,105 @@ function rgba(c, a) {
 }
 
 // ---------------------------------------------------------------------------
+// Bolts (Stupefy / Expelliarmus projectiles) and shields (Protego)
+// ---------------------------------------------------------------------------
+const bolts = [];
+const shields = [];
+
+function fireBolt(x, y, dx, dy, color) {
+  const len = Math.hypot(dx, dy) || 1;
+  const speed = 1500;
+  bolts.push({
+    x, y,
+    vx: (dx / len) * speed,
+    vy: (dy / len) * speed,
+    color,
+    life: 1.4,
+  });
+}
+
+function raiseShield(x, y) {
+  shields.push({ x, y, r: 30, life: 1.6, maxLife: 1.6 });
+}
+
+function updateBoltsAndShields(dt) {
+  for (let i = bolts.length - 1; i >= 0; i--) {
+    const b = bolts[i];
+    b.life -= dt;
+    b.x += b.vx * dt;
+    b.y += b.vy * dt;
+    // sparking tail
+    for (let s = 0; s < 2; s++) trailSpark(b.x, b.y, -b.vx * 0.1, -b.vy * 0.1, b.color);
+
+    let hit = b.life <= 0 || b.x < -20 || b.x > W + 20 || b.y < -20 || b.y > H + 20;
+
+    // knock feathers flying
+    for (const f of feathers) {
+      if (Math.hypot(f.x - b.x, f.y - b.y) < 42) {
+        f.vx += b.vx * 0.25;
+        f.vy += b.vy * 0.25 - 80;
+        f.grabbed = false;
+        hit = true;
+      }
+    }
+    // flare candles
+    for (const c of candles) {
+      if (Math.hypot(c.x - b.x, (c.drawY ?? c.y) - b.y) < 36) {
+        flareCandle(c);
+        hit = true;
+      }
+    }
+
+    if (hit) {
+      sparkBurst(b.x, b.y, b.color, 36, 340, 0.9);
+      shockwave(b.x, b.y, b.color);
+      SFX.boltHit(pan(b.x));
+      bolts.splice(i, 1);
+      continue;
+    }
+
+    // bright streaking head
+    mctx.globalCompositeOperation = "lighter";
+    const grad = mctx.createRadialGradient(b.x, b.y, 0, b.x, b.y, 18);
+    grad.addColorStop(0, rgba([255, 255, 255], 0.9));
+    grad.addColorStop(0.3, rgba(b.color, 0.7));
+    grad.addColorStop(1, rgba(b.color, 0));
+    mctx.fillStyle = grad;
+    mctx.beginPath();
+    mctx.arc(b.x, b.y, 18, 0, Math.PI * 2);
+    mctx.fill();
+    mctx.globalCompositeOperation = "source-over";
+  }
+
+  for (let i = shields.length - 1; i >= 0; i--) {
+    const s = shields[i];
+    s.life -= dt;
+    if (s.life <= 0) { shields.splice(i, 1); continue; }
+    const k = s.life / s.maxLife;
+    s.r += dt * 220 * k;
+    mctx.globalCompositeOperation = "lighter";
+    const grad = mctx.createRadialGradient(s.x, s.y, s.r * 0.5, s.x, s.y, s.r);
+    grad.addColorStop(0, rgba(COLORS.shield, 0));
+    grad.addColorStop(0.85, rgba(COLORS.shield, 0.16 * k));
+    grad.addColorStop(1, rgba(COLORS.shield, 0.4 * k));
+    mctx.fillStyle = grad;
+    mctx.beginPath();
+    mctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+    mctx.fill();
+    // shimmering rim runes
+    mctx.strokeStyle = rgba(COLORS.shield, 0.55 * k);
+    mctx.lineWidth = 2;
+    mctx.setLineDash([10, 14]);
+    mctx.lineDashOffset = performance.now() / 30;
+    mctx.beginPath();
+    mctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+    mctx.stroke();
+    mctx.setLineDash([]);
+    mctx.globalCompositeOperation = "source-over";
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Feathers (for Wingardium Leviosa) — pinch to grab, point up to levitate
 // ---------------------------------------------------------------------------
 const feathers = [];
@@ -383,7 +502,8 @@ function initFeathers() {
   }
 }
 
-function updateFeathers(dt, t) {
+function updateFeathers(dt, now) {
+  const levitating = state.leviosa || now < state.leviosaUntil;
   for (const f of feathers) {
     f.sway += dt * (1 + Math.random() * 0.3);
     if (f.grabbed && f.grabPoint) {
@@ -391,7 +511,7 @@ function updateFeathers(dt, t) {
       f.vx += (f.grabPoint.x - f.x) * 14 * dt;
       f.vy += (f.grabPoint.y - f.y) * 14 * dt;
       f.vx *= 0.86; f.vy *= 0.86;
-    } else if (state.leviosa) {
+    } else if (levitating) {
       f.vy -= 220 * dt; // rise!
       if (state.leviosaHand) f.vx += (state.leviosaHand.x - f.x) * 0.6 * dt;
       f.vx *= 0.97; f.vy *= 0.95;
@@ -400,10 +520,10 @@ function updateFeathers(dt, t) {
       // gentle fall with sway, like a falling feather
       f.vy += 26 * dt;
       f.vy = Math.min(f.vy, 36);
-      f.vx = Math.sin(f.sway) * 26;
+      f.vx = f.vx * 0.95 + Math.sin(f.sway) * 26 * 0.05 * 60 * dt;
       f.vrot = Math.sin(f.sway) * 0.6;
     }
-    f.x += f.vx * dt * (f.grabbed || state.leviosa ? 1 : 0.9) * (f.grabbed ? 4 : 1);
+    f.x += f.vx * dt * (f.grabbed ? 4 : 1);
     f.y += f.vy * dt * (f.grabbed ? 4 : 1);
     f.rot += (f.grabbed ? f.vx * 0.002 : f.vrot * dt);
 
@@ -449,12 +569,24 @@ function drawFeathers() {
 // Spell casting
 // ---------------------------------------------------------------------------
 const SPELLS = {
-  Open_Palm:   { name: "Lumos",              sub: "light floods the grounds" },
-  Closed_Fist: { name: "Nox",                sub: "darkness falls" },
-  Victory:     { name: "Expecto Patronum",   sub: "a silver guardian answers" },
-  Pointing_Up: { name: "Wingardium Leviosa", sub: "swish and flick…" },
-  Thumb_Up:    { name: "Expelliarmus",       sub: "the scarlet charm strikes" },
-  ILoveYou:    { name: "Incendio",           sub: "fire blooms at your fingertips" },
+  lumos:        { name: "Lumos",              sub: "light floods the grounds" },
+  nox:          { name: "Nox",                sub: "darkness falls" },
+  patronum:     { name: "Expecto Patronum",   sub: "a silver guardian answers" },
+  leviosa:      { name: "Wingardium Leviosa", sub: "swish and flick…" },
+  expelliarmus: { name: "Expelliarmus",       sub: "the scarlet charm strikes" },
+  incendio:     { name: "Incendio",           sub: "fire blooms at your fingertips" },
+  protego:      { name: "Protego",            sub: "a shield of light surrounds you" },
+  stupefy:      { name: "Stupefy",            sub: "a stunning bolt streaks away" },
+  avada:        { name: "Avada Kedavra",      sub: "…you-know-which curse" },
+};
+
+const GESTURE_TO_SPELL = {
+  Open_Palm: "lumos",
+  Closed_Fist: "nox",
+  Victory: "patronum",
+  Pointing_Up: "leviosa",
+  Thumb_Up: "expelliarmus",
+  ILoveYou: "incendio",
 };
 
 let announceTimer = null;
@@ -473,65 +605,260 @@ function announce(spell) {
   }, 2500);
 }
 
-function castSpell(gesture, x, y) {
-  const spell = SPELLS[gesture];
+// opts: {dir: {x, y}} for aimed spells
+function castSpell(id, x, y, opts = {}) {
+  const spell = SPELLS[id];
   if (!spell) return;
   announce(spell);
-  switch (gesture) {
-    case "Open_Palm":
+  const p = pan(x);
+  switch (id) {
+    case "lumos":
       state.lightTarget = 1;
       shockwave(x, y, COLORS.gold);
       sparkBurst(x, y, COLORS.gold, 60, 360, 1.3);
+      SFX.lumos(p);
       break;
-    case "Closed_Fist":
+    case "nox":
       state.lightTarget = -1;
       shockwave(x, y, [60, 60, 110]);
+      SFX.nox(p);
       break;
-    case "Victory":
+    case "patronum":
       state.patronusUntil = performance.now() + 3500;
       patronusBurst(x, y);
+      SFX.patronus(p);
       break;
-    case "Pointing_Up":
+    case "leviosa":
+      state.leviosaUntil = performance.now() + 2200;
+      state.leviosaHand = { x, y: y - 80 };
       sparkBurst(x, y, COLORS.gold, 30, 200, 1);
+      for (const f of feathers) f.vy -= 120; // feathers leap
+      SFX.leviosa(p);
       break;
-    case "Thumb_Up":
+    case "expelliarmus":
       shockwave(x, y, COLORS.scarlet);
       sparkBurst(x, y, COLORS.scarlet, 70, 450, 1.1);
+      SFX.expelliarmus(p);
       break;
-    case "ILoveYou":
+    case "incendio":
       sparkBurst(x, y, COLORS.flame, 40, 260, 0.9);
+      SFX.incendio(p);
+      break;
+    case "protego":
+      raiseShield(x, y);
+      sparkBurst(x, y, COLORS.shield, 26, 180, 0.8);
+      SFX.protego(p);
+      break;
+    case "stupefy": {
+      const dir = opts.dir || { x: 0, y: -1 };
+      fireBolt(x, y, dir.x, dir.y, COLORS.scarlet);
+      SFX.stupefy(p);
+      break;
+    }
+    case "avada":
+      state.flash = { color: COLORS.green, a: 0.85 };
+      sparkBurst(x, y, COLORS.green, 90, 500, 1.2);
+      shockwave(x, y, COLORS.green);
+      state.lightTarget = -0.6;
+      SFX.avada(p);
       break;
   }
 }
 
 // ---------------------------------------------------------------------------
+// The wand — visible, and waveable. Flicks and circles cast spells.
+// ---------------------------------------------------------------------------
+const wand = { x: 0, y: 0, angle: -Math.PI / 3, visible: false, lastSeen: 0 };
+
+function updateWand(x, y, vx, vy, now) {
+  wand.x = x;
+  wand.y = y;
+  wand.visible = true;
+  wand.lastSeen = now;
+  const speed = Math.hypot(vx, vy);
+  if (speed > 120) {
+    const target = Math.atan2(vy, vx);
+    let d = target - wand.angle;
+    while (d > Math.PI) d -= Math.PI * 2;
+    while (d < -Math.PI) d += Math.PI * 2;
+    wand.angle += d * 0.18;
+  }
+}
+
+function drawWand(now) {
+  if (!wand.visible) return;
+  if (now - wand.lastSeen > 350) { wand.visible = false; return; }
+  const len = 96;
+  const a = wand.angle;
+  const tipX = wand.x, tipY = wand.y;
+  const baseX = tipX - Math.cos(a) * len;
+  const baseY = tipY - Math.sin(a) * len;
+  const midX = tipX - Math.cos(a) * len * 0.62;
+  const midY = tipY - Math.sin(a) * len * 0.62;
+
+  // handle (thicker, darker)
+  mctx.strokeStyle = "#2a1a0e";
+  mctx.lineCap = "round";
+  mctx.lineWidth = 7;
+  mctx.beginPath();
+  mctx.moveTo(baseX, baseY);
+  mctx.lineTo(midX, midY);
+  mctx.stroke();
+  // shaft (tapered, lighter)
+  mctx.strokeStyle = "#5a3b1e";
+  mctx.lineWidth = 4;
+  mctx.beginPath();
+  mctx.moveTo(midX, midY);
+  mctx.lineTo(tipX, tipY);
+  mctx.stroke();
+  mctx.strokeStyle = "#7a522c";
+  mctx.lineWidth = 1.5;
+  mctx.beginPath();
+  mctx.moveTo(midX, midY);
+  mctx.lineTo(tipX, tipY);
+  mctx.stroke();
+
+  // glowing tip
+  const silver = now < state.patronusUntil;
+  const c = silver ? COLORS.silver : COLORS.gold;
+  mctx.globalCompositeOperation = "lighter";
+  const g = mctx.createRadialGradient(tipX, tipY, 0, tipX, tipY, 16);
+  g.addColorStop(0, rgba([255, 255, 240], 0.9));
+  g.addColorStop(0.3, rgba(c, 0.5));
+  g.addColorStop(1, rgba(c, 0));
+  mctx.fillStyle = g;
+  mctx.beginPath();
+  mctx.arc(tipX, tipY, 16, 0, Math.PI * 2);
+  mctx.fill();
+  mctx.globalCompositeOperation = "source-over";
+}
+
+// --- wand-motion recognition: flicks and circles -------------------------
+// Each input source (a pointer, a tracked hand) gets its own motion tracker.
+function makeMotionTracker() {
+  return { pts: [], lastFlick: 0, lastCircle: 0 };
+}
+
+function trackMotion(m, x, y, now) {
+  m.pts.push({ x, y, t: now });
+  while (m.pts.length && now - m.pts[0].t > 1400) m.pts.shift();
+  detectFlick(m, now);
+  detectCircle(m, now);
+}
+
+function detectFlick(m, now) {
+  if (now - m.lastFlick < 900) return;
+  const recent = m.pts.filter((p) => now - p.t <= 140);
+  if (recent.length < 3) return;
+  const a = recent[0], b = recent[recent.length - 1];
+  const dist = Math.hypot(b.x - a.x, b.y - a.y);
+  const dtms = b.t - a.t;
+  if (dtms <= 0) return;
+  const speed = (dist / dtms) * 1000;
+  if (speed < 2300) return;
+  // straightness: chord length vs path length
+  let path = 0;
+  for (let i = 1; i < recent.length; i++) {
+    path += Math.hypot(recent[i].x - recent[i - 1].x, recent[i].y - recent[i - 1].y);
+  }
+  if (dist / path < 0.78) return;
+
+  m.lastFlick = now;
+  m.lastCircle = now; // a flick shouldn't also complete a circle
+  m.pts.length = 0;
+  const dx = b.x - a.x, dy = b.y - a.y;
+  if (dy < 0 && Math.abs(dy) > Math.abs(dx) * 1.2) {
+    // sharp upward flick — swish and flick!
+    castSpell("leviosa", b.x, b.y);
+  } else {
+    castSpell("stupefy", b.x, b.y, { dir: { x: dx, y: dy } });
+  }
+}
+
+function detectCircle(m, now) {
+  if (now - m.lastCircle < 1600) return;
+  const pts = m.pts;
+  if (pts.length < 10) return;
+  // total signed turning angle along the path
+  let turn = 0;
+  let prevAngle = null;
+  let path = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const dx = pts[i].x - pts[i - 1].x, dy = pts[i].y - pts[i - 1].y;
+    const seg = Math.hypot(dx, dy);
+    if (seg < 3) continue;
+    path += seg;
+    const ang = Math.atan2(dy, dx);
+    if (prevAngle !== null) {
+      let d = ang - prevAngle;
+      while (d > Math.PI) d -= Math.PI * 2;
+      while (d < -Math.PI) d += Math.PI * 2;
+      turn += d;
+    }
+    prevAngle = ang;
+  }
+  if (Math.abs(turn) < Math.PI * 1.65 || path < 180) return;
+  // loop closure: end near start relative to size
+  const a = pts[0], b = pts[pts.length - 1];
+  if (Math.hypot(b.x - a.x, b.y - a.y) > path / 3) return;
+
+  m.lastCircle = now;
+  m.lastFlick = now;
+  // centre of the traced circle
+  let cx = 0, cy = 0;
+  for (const p of pts) { cx += p.x; cy += p.y; }
+  cx /= pts.length; cy /= pts.length;
+  m.pts.length = 0;
+  castSpell("protego", cx, cy);
+}
+
+// ---------------------------------------------------------------------------
 // Touch / mouse wand
 // ---------------------------------------------------------------------------
-const pointers = new Map(); // pointerId -> {x, y, px, py}
+const pointers = new Map(); // pointerId -> {x, y, px, py, motion}
 
 magicCanvas.addEventListener("pointerdown", (e) => {
   if (!state.started) return;
-  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, px: e.clientX, py: e.clientY });
+  SFX.ensure();
+  pointers.set(e.pointerId, {
+    x: e.clientX, y: e.clientY, px: e.clientX, py: e.clientY,
+    motion: makeMotionTracker(),
+  });
   sparkBurst(e.clientX, e.clientY, COLORS.gold, 22, 240, 0.9);
-  // pinch-free touch grab of feathers
+  SFX.sparkle(pan(e.clientX), 2);
+  updateWand(e.clientX, e.clientY, 0, 0, performance.now());
+
+  // tap a candle to make it flare
+  for (const c of candles) {
+    if (Math.hypot(c.x - e.clientX, (c.drawY ?? c.y) - e.clientY) < 40) flareCandle(c);
+  }
+  // touch-grab feathers
   for (const f of feathers) {
     if (Math.hypot(f.x - e.clientX, f.y - e.clientY) < 50) {
       f.grabbed = true;
       f.grabPoint = { x: e.clientX, y: e.clientY };
       f.pointerId = e.pointerId;
+      SFX.grab(pan(e.clientX));
     }
   }
 });
 magicCanvas.addEventListener("pointermove", (e) => {
   const p = pointers.get(e.pointerId);
   if (!p) return;
+  const now = performance.now();
   p.px = p.x; p.py = p.y;
   p.x = e.clientX; p.y = e.clientY;
   const vx = (p.x - p.px) * 60, vy = (p.y - p.py) * 60;
+  const speed = Math.hypot(vx, vy);
+  updateWand(p.x, p.y, vx, vy, now);
+  trackMotion(p.motion, p.x, p.y, now);
+  if (speed > 900) SFX.whoosh(speed, pan(p.x));
+  else SFX.sparkle(pan(p.x), Math.min(1, speed / 800));
   const steps = Math.min(6, Math.ceil(Math.hypot(p.x - p.px, p.y - p.py) / 8) || 1);
   for (let i = 0; i < steps; i++) {
     const tt = i / steps;
-    trailSpark(p.px + (p.x - p.px) * tt, p.py + (p.y - p.py) * tt, vx, vy);
+    trailSpark(p.px + (p.x - p.px) * tt, p.py + (p.y - p.py) * tt, vx, vy,
+      now < state.patronusUntil ? COLORS.silver : COLORS.gold);
   }
   for (const f of feathers) {
     if (f.grabbed && f.pointerId === e.pointerId) f.grabPoint = { x: p.x, y: p.y };
@@ -551,7 +878,7 @@ magicCanvas.addEventListener("pointercancel", releasePointer);
 // ---------------------------------------------------------------------------
 let recognizer = null;
 let lastVideoTime = -1;
-const hands = []; // per-hand: {gesture, sinceGesture, tip:{x,y}, ptip, pinch}
+const hands = []; // per-hand persistent tracking state
 const PINCH_ON = 0.055, PINCH_OFF = 0.085;
 
 async function initRecognizer() {
@@ -607,20 +934,37 @@ function processHands(now, dt) {
   const n = result.landmarks ? result.landmarks.length : 0;
   hands.length = n;
   state.leviosa = false;
-  state.leviosaHand = null;
+  if (now > state.leviosaUntil) state.leviosaHand = null;
 
   for (let i = 0; i < n; i++) {
     const lms = result.landmarks[i];
-    const h = (hands[i] ||= { gesture: "None", held: 0, lastCast: {}, pinching: false });
+    const h = (hands[i] ||= {
+      gesture: "None", held: 0, lastCast: {}, pinching: false,
+      motion: makeMotionTracker(),
+    });
 
     const tip = toScreen(lms[8]);       // index fingertip = wand tip
+    const knuckle = toScreen(lms[5]);   // index base — gives the wand its angle
     const thumb = toScreen(lms[4]);
     const palm = toScreen(lms[9]);      // middle-finger MCP ≈ palm centre
 
-    // wand trail from the fingertip
+    // wand follows the index finger, pointing the way the finger points
+    wand.x = tip.x;
+    wand.y = tip.y;
+    wand.visible = true;
+    wand.lastSeen = now;
+    const fa = Math.atan2(tip.y - knuckle.y, tip.x - knuckle.x);
+    let da = fa - wand.angle;
+    while (da > Math.PI) da -= Math.PI * 2;
+    while (da < -Math.PI) da += Math.PI * 2;
+    wand.angle += da * 0.3;
+
+    // wand trail + whoosh from the fingertip
     if (h.tip) {
       const vx = (tip.x - h.tip.x) / dt, vy = (tip.y - h.tip.y) / dt;
       const speed = Math.hypot(vx, vy);
+      if (speed > 900) SFX.whoosh(speed, pan(tip.x));
+      else if (speed > 120) SFX.sparkle(pan(tip.x), Math.min(1, speed / 800));
       const count = Math.min(5, 1 + Math.floor(speed / 300));
       for (let s = 0; s < count; s++) {
         trailSpark(
@@ -632,6 +976,9 @@ function processHands(now, dt) {
       }
     }
     h.tip = tip;
+
+    // wave the wand: flicks and circles cast spells
+    trackMotion(h.motion, tip.x, tip.y, now);
 
     // pinch (thumb tip ↔ index tip in normalized space) grabs feathers
     const pinchDist = Math.hypot(lms[4].x - lms[8].x, lms[4].y - lms[8].y);
@@ -647,6 +994,7 @@ function processHands(now, dt) {
         nearest.grabbed = true;
         nearest.hand = h;
         sparkBurst(pinchPoint.x, pinchPoint.y, COLORS.gold, 10, 120, 0.5);
+        SFX.grab(pan(pinchPoint.x));
       }
     } else if (h.pinching && pinchDist > PINCH_OFF) {
       h.pinching = false;
@@ -666,17 +1014,17 @@ function processHands(now, dt) {
       h.castedThisHold = false;
     }
 
+    const spellId = GESTURE_TO_SPELL[name];
     const t = now / 1000;
     if (
-      name !== "None" &&
-      SPELLS[name] &&
+      spellId &&
       h.held >= GESTURE_HOLD &&
       !h.castedThisHold &&
-      (!h.lastCast[name] || t - h.lastCast[name] > RECAST_COOLDOWN)
+      (!h.lastCast[spellId] || t - h.lastCast[spellId] > RECAST_COOLDOWN)
     ) {
-      h.lastCast[name] = t;
+      h.lastCast[spellId] = t;
       h.castedThisHold = true;
-      castSpell(name, palm.x, palm.y);
+      castSpell(spellId, palm.x, palm.y);
     }
 
     // continuous effects while gesture is held
@@ -685,6 +1033,7 @@ function processHands(now, dt) {
       state.leviosaHand = tip;
     } else if (name === "ILoveYou") {
       flameJet(tip.x, tip.y);
+      SFX.crackle(pan(tip.x));
     } else if (name === "Open_Palm") {
       state.lightTarget = 1;
     } else if (name === "Closed_Fist") {
@@ -726,6 +1075,118 @@ function drawCamPreview(result) {
 }
 
 // ---------------------------------------------------------------------------
+// Voice incantations (Web Speech API)
+// ---------------------------------------------------------------------------
+const VOICE_SPELLS = [
+  [/lumos|loomis|luminous/, "lumos"],
+  [/\bnox\b|knocks|nocks|gnocch/, "nox"],
+  [/patron/, "patronum"],
+  [/levios|levio|leviosa|laviosa/, "leviosa"],
+  [/expell|expel|spell yarmas/, "expelliarmus"],
+  [/incendio|insendio|incendia/, "incendio"],
+  [/protego|protago|pro tago|portego/, "protego"],
+  [/stupef|stupif|stupid fi|stoopify/, "stupefy"],
+  [/avada|kedavra|kadabra|cadabra/, "avada"],
+];
+
+let speech = null;
+let voiceWanted = false;
+const voiceCooldowns = {};
+
+function setVoiceStatus(text, listening) {
+  voiceStatusEl.textContent = text;
+  voiceStatusEl.classList.toggle("hidden", !text);
+  voiceStatusEl.classList.toggle("listening", !!listening);
+}
+
+function matchIncantation(transcript) {
+  const s = transcript.toLowerCase();
+  for (const [re, id] of VOICE_SPELLS) {
+    if (re.test(s)) return id;
+  }
+  return null;
+}
+
+function castFromVoice(id) {
+  const now = performance.now();
+  if (voiceCooldowns[id] && now - voiceCooldowns[id] < 2500) return;
+  voiceCooldowns[id] = now;
+  // cast from the wand if it's around, otherwise centre-stage
+  const x = wand.visible ? wand.x : W / 2;
+  const y = wand.visible ? wand.y : H * 0.45;
+  const dir = wand.visible
+    ? { x: Math.cos(wand.angle), y: Math.sin(wand.angle) }
+    : { x: 0, y: -1 };
+  castSpell(id, x, y, { dir });
+}
+
+function startVoice() {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) {
+    setVoiceStatus("This browser cannot hear incantations (no speech recognition)", false);
+    setTimeout(() => setVoiceStatus("", false), 4000);
+    return false;
+  }
+  speech = new SR();
+  speech.continuous = true;
+  speech.interimResults = true;
+  speech.lang = "en-US";
+
+  speech.onresult = (e) => {
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      const text = e.results[i][0].transcript;
+      const id = matchIncantation(text);
+      // cast on interim results too — the per-spell cooldown prevents repeats
+      if (id) castFromVoice(id);
+      if (e.results[i].isFinal) {
+        setVoiceStatus(`🎙 “${text.trim()}”`, true);
+        setTimeout(() => { if (state.voiceOn) setVoiceStatus("🎙 listening for incantations…", true); }, 2000);
+      }
+    }
+  };
+  speech.onend = () => {
+    // Chrome stops recognition periodically — restart while enabled
+    if (voiceWanted) {
+      try { speech.start(); } catch { /* already starting */ }
+    }
+  };
+  speech.onerror = (e) => {
+    if (e.error === "not-allowed" || e.error === "service-not-allowed") {
+      voiceWanted = false;
+      state.voiceOn = false;
+      document.getElementById("toggleVoice").classList.remove("active");
+      setVoiceStatus("The castle cannot hear you (microphone blocked)", false);
+      setTimeout(() => setVoiceStatus("", false), 4000);
+    }
+  };
+
+  try {
+    speech.start();
+  } catch {
+    return false;
+  }
+  return true;
+}
+
+function toggleVoice() {
+  const btn = document.getElementById("toggleVoice");
+  if (state.voiceOn) {
+    voiceWanted = false;
+    state.voiceOn = false;
+    if (speech) try { speech.stop(); } catch { /* noop */ }
+    btn.classList.remove("active");
+    setVoiceStatus("", false);
+  } else {
+    voiceWanted = true;
+    if (startVoice()) {
+      state.voiceOn = true;
+      btn.classList.add("active");
+      setVoiceStatus("🎙 listening for incantations…", true);
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Main loop
 // ---------------------------------------------------------------------------
 let lastT = performance.now();
@@ -740,9 +1201,22 @@ function frame(now) {
 
   drawScene(t, dt);
   processHands(now, dt);
-  updateFeathers(dt, t);
+  updateFeathers(dt, now);
   updateAndDrawParticles(dt);
+  updateBoltsAndShields(dt);
   drawFeathers();
+  drawWand(now);
+
+  // full-screen spell flash (Avada Kedavra)
+  if (state.flash) {
+    state.flash.a -= dt * 1.6;
+    if (state.flash.a <= 0) {
+      state.flash = null;
+    } else {
+      mctx.fillStyle = rgba(state.flash.color, state.flash.a * 0.55);
+      mctx.fillRect(0, 0, W, H);
+    }
+  }
 
   // ambient drifting motes
   if (state.started && Math.random() < dt * 8) {
@@ -765,6 +1239,8 @@ function begin() {
   state.started = true;
   intro.classList.add("fading");
   hud.classList.remove("hidden");
+  SFX.ensure();
+  SFX.startAmbient();
   setTimeout(() => intro.classList.add("hidden"), 900);
 }
 
@@ -789,6 +1265,16 @@ document.getElementById("startCamera").addEventListener("click", async () => {
 
 document.getElementById("toggleCam").addEventListener("click", () => {
   camPreview.classList.toggle("hidden");
+});
+document.getElementById("toggleVoice").addEventListener("click", () => {
+  SFX.ensure();
+  toggleVoice();
+});
+document.getElementById("toggleSound").addEventListener("click", (e) => {
+  SFX.ensure();
+  SFX.setMuted(!SFX.muted);
+  e.currentTarget.textContent = SFX.muted ? "🔇" : "🔊";
+  e.currentTarget.classList.toggle("active", !SFX.muted);
 });
 document.getElementById("showHelp").addEventListener("click", () => {
   intro.classList.remove("hidden", "fading");

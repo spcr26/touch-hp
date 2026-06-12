@@ -34,16 +34,20 @@
       <h1>The Wandless Wizard</h1>
       <p class="tagline"><em>"You're a wizard. No wand required."</em></p>
       <p class="instructions">
-        Trace the air with your finger or mouse to leave a trail of golden sparks.<br />
-        Grant the Scrying Glass access to your camera and cast spells with your bare hands.
+        Trace the air with your finger or mouse — a wand appears in your grip, trailing golden sparks.<br />
+        Grant the Scrying Glass access to your camera and cast with your bare hands,
+        or press 🎙 and <em>speak the incantation aloud</em>.
       </p>
       <div class="spellbook">
         <div class="spell-row"><span class="hand">🖐</span><span class="incant">Lumos</span><span class="desc">open palm — summon light</span></div>
         <div class="spell-row"><span class="hand">✊</span><span class="incant">Nox</span><span class="desc">closed fist — extinguish all</span></div>
         <div class="spell-row"><span class="hand">✌️</span><span class="incant">Expecto Patronum</span><span class="desc">victory sign — silver guardian</span></div>
-        <div class="spell-row"><span class="hand">☝️</span><span class="incant">Wingardium Leviosa</span><span class="desc">point up — levitate the feathers</span></div>
+        <div class="spell-row"><span class="hand">☝️</span><span class="incant">Wingardium Leviosa</span><span class="desc">point up, or flick the wand upward</span></div>
         <div class="spell-row"><span class="hand">👍</span><span class="incant">Expelliarmus</span><span class="desc">thumbs up — scarlet disarming blast</span></div>
         <div class="spell-row"><span class="hand">🤟</span><span class="incant">Incendio</span><span class="desc">rock on — conjure fire</span></div>
+        <div class="spell-row"><span class="hand">⚡</span><span class="incant">Stupefy</span><span class="desc">flick the wand — a stunning bolt</span></div>
+        <div class="spell-row"><span class="hand">🌀</span><span class="incant">Protego</span><span class="desc">trace a circle — shield of light</span></div>
+        <div class="spell-row"><span class="hand">🎙</span><span class="incant">…and more</span><span class="desc">every spell answers to its spoken name</span></div>
       </div>
       <div class="intro-buttons">
         <button id="startCamera" class="btn primary">⚡ Begin Spellcasting</button>
@@ -55,9 +59,14 @@
 
   <!-- HUD -->
   <div id="hud" class="hidden">
+    <button id="toggleVoice" class="hud-btn" title="Speak incantations">🎙</button>
+    <button id="toggleSound" class="hud-btn active" title="Sound">🔊</button>
     <button id="toggleCam" class="hud-btn" title="Toggle scrying glass">🔮</button>
     <button id="showHelp" class="hud-btn" title="Spellbook">📖</button>
   </div>
+
+  <!-- Voice listening indicator -->
+  <div id="voiceStatus" class="hidden"></div>
 
   <div id="loading" class="hidden">
     <div class="loading-text">Consulting the Sorting Hat<span class="dots"></span></div>

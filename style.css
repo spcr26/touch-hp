@@ -250,6 +250,39 @@ video#webcam {
   border-color: var(--gold-bright);
   box-shadow: 0 0 14px rgba(211, 166, 37, 0.4);
 }
+.hud-btn.active {
+  border-color: var(--gold);
+  background: rgba(58, 44, 10, 0.75);
+  box-shadow: 0 0 14px rgba(211, 166, 37, 0.45);
+}
+
+/* ---------- voice status ---------- */
+#voiceStatus {
+  position: fixed;
+  bottom: 22px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 11;
+  padding: 8px 20px;
+  border-radius: 20px;
+  border: 1px solid rgba(211, 166, 37, 0.35);
+  background: rgba(15, 13, 30, 0.7);
+  font-style: italic;
+  font-size: 15px;
+  color: var(--parchment);
+  pointer-events: none;
+  max-width: 80vw;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#voiceStatus.listening {
+  animation: listenPulse 2.2s ease-in-out infinite;
+}
+@keyframes listenPulse {
+  0%, 100% { box-shadow: 0 0 6px rgba(211, 166, 37, 0.25); }
+  50% { box-shadow: 0 0 22px rgba(211, 166, 37, 0.55); }
+}
 
 /* ---------- loading ---------- */
 #loading {
