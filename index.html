@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <title>The Wandless Wizard — Gesture Magic</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700;900&family=IM+Fell+English+SC&family=IM+Fell+English:ital@0;1&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <!-- Layered canvases: scene behind, magic particles in front -->
+  <canvas id="scene"></canvas>
+  <canvas id="magic"></canvas>
+
+  <!-- Hidden video element used by MediaPipe -->
+  <video id="webcam" autoplay playsinline muted></video>
+
+  <!-- Small mirrored camera preview with landmark overlay -->
+  <div id="camPreview" class="hidden">
+    <canvas id="camCanvas"></canvas>
+    <div class="cam-label">scrying glass</div>
+  </div>
+
+  <!-- Spell announcement -->
+  <div id="spellName"></div>
+  <div id="spellSub"></div>
+
+  <!-- Intro overlay -->
+  <div id="intro">
+    <div class="intro-inner">
+      <div class="crest">⚯͛</div>
+      <h1>The Wandless Wizard</h1>
+      <p class="tagline"><em>"You're a wizard. No wand required."</em></p>
+      <p class="instructions">
+        Trace the air with your finger or mouse to leave a trail of golden sparks.<br />
+        Grant the Scrying Glass access to your camera and cast spells with your bare hands.
+      </p>
+      <div class="spellbook">
+        <div class="spell-row"><span class="hand">🖐</span><span class="incant">Lumos</span><span class="desc">open palm — summon light</span></div>
+        <div class="spell-row"><span class="hand">✊</span><span class="incant">Nox</span><span class="desc">closed fist — extinguish all</span></div>
+        <div class="spell-row"><span class="hand">✌️</span><span class="incant">Expecto Patronum</span><span class="desc">victory sign — silver guardian</span></div>
+        <div class="spell-row"><span class="hand">☝️</span><span class="incant">Wingardium Leviosa</span><span class="desc">point up — levitate the feathers</span></div>
+        <div class="spell-row"><span class="hand">👍</span><span class="incant">Expelliarmus</span><span class="desc">thumbs up — scarlet disarming blast</span></div>
+        <div class="spell-row"><span class="hand">🤟</span><span class="incant">Incendio</span><span class="desc">rock on — conjure fire</span></div>
+      </div>
+      <div class="intro-buttons">
+        <button id="startCamera" class="btn primary">⚡ Begin Spellcasting</button>
+        <button id="startTouch" class="btn">Just let me touch the stars</button>
+      </div>
+      <p id="camError" class="cam-error hidden"></p>
+    </div>
+  </div>
+
+  <!-- HUD -->
+  <div id="hud" class="hidden">
+    <button id="toggleCam" class="hud-btn" title="Toggle scrying glass">🔮</button>
+    <button id="showHelp" class="hud-btn" title="Spellbook">📖</button>
+  </div>
+
+  <div id="loading" class="hidden">
+    <div class="loading-text">Consulting the Sorting Hat<span class="dots"></span></div>
+  </div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

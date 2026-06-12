@@ -1,0 +1,277 @@
+:root {
+  --gold: #d3a625;
+  --gold-bright: #ffd86b;
+  --parchment: #e8dcc0;
+  --ink: #0b0a14;
+  --scarlet: #ae0001;
+  --silver: #b9d9ec;
+}
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--ink);
+  font-family: 'IM Fell English', serif;
+  color: var(--parchment);
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+canvas#scene, canvas#magic {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+canvas#scene { z-index: 1; }
+canvas#magic { z-index: 2; }
+
+video#webcam {
+  position: fixed;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.hidden { display: none !important; }
+
+/* ---------- camera preview ---------- */
+#camPreview {
+  position: fixed;
+  bottom: 18px;
+  right: 18px;
+  z-index: 10;
+  border: 2px solid rgba(211, 166, 37, 0.55);
+  border-radius: 50%;
+  overflow: hidden;
+  width: 150px;
+  height: 150px;
+  box-shadow: 0 0 28px rgba(211, 166, 37, 0.35), inset 0 0 40px rgba(0, 0, 0, 0.6);
+  opacity: 0.9;
+}
+#camCanvas {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: scaleX(-1);
+}
+.cam-label {
+  position: absolute;
+  bottom: 14px;
+  width: 100%;
+  text-align: center;
+  font-family: 'IM Fell English SC', serif;
+  font-size: 11px;
+  letter-spacing: 2px;
+  color: var(--gold);
+  text-shadow: 0 0 6px #000;
+  pointer-events: none;
+}
+
+/* ---------- spell announcements ---------- */
+#spellName {
+  position: fixed;
+  top: 12%;
+  width: 100%;
+  text-align: center;
+  z-index: 8;
+  font-family: 'Cinzel', serif;
+  font-weight: 900;
+  font-size: clamp(34px, 7vw, 84px);
+  letter-spacing: 6px;
+  color: var(--gold-bright);
+  text-shadow: 0 0 18px rgba(255, 216, 107, 0.8), 0 0 60px rgba(211, 166, 37, 0.5);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.4s ease;
+}
+#spellName.show {
+  opacity: 1;
+  animation: spellPulse 2.4s ease forwards;
+}
+@keyframes spellPulse {
+  0%   { transform: scale(0.85); opacity: 0; filter: blur(6px); }
+  12%  { transform: scale(1.04); opacity: 1; filter: blur(0); }
+  70%  { transform: scale(1.0);  opacity: 1; }
+  100% { transform: scale(1.06); opacity: 0; filter: blur(4px); }
+}
+#spellSub {
+  position: fixed;
+  top: calc(12% + clamp(44px, 8vw, 100px));
+  width: 100%;
+  text-align: center;
+  z-index: 8;
+  font-style: italic;
+  font-size: clamp(14px, 2vw, 20px);
+  color: var(--parchment);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.5s ease;
+}
+#spellSub.show { opacity: 0.75; animation: subFade 2.4s ease forwards; }
+@keyframes subFade {
+  0% { opacity: 0; } 15% { opacity: 0.75; } 70% { opacity: 0.75; } 100% { opacity: 0; }
+}
+
+/* ---------- intro overlay ---------- */
+#intro {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(ellipse at 50% 35%, rgba(20, 18, 40, 0.88), rgba(5, 4, 12, 0.96));
+  backdrop-filter: blur(3px);
+  transition: opacity 0.8s ease;
+  overflow-y: auto;
+}
+#intro.fading { opacity: 0; pointer-events: none; }
+
+.intro-inner {
+  max-width: 620px;
+  padding: 32px 24px;
+  text-align: center;
+}
+.crest {
+  font-size: 44px;
+  color: var(--gold);
+  text-shadow: 0 0 24px rgba(211, 166, 37, 0.7);
+  margin-bottom: 8px;
+}
+#intro h1 {
+  font-family: 'Cinzel', serif;
+  font-weight: 700;
+  font-size: clamp(30px, 6vw, 52px);
+  letter-spacing: 3px;
+  color: var(--gold-bright);
+  text-shadow: 0 0 20px rgba(255, 216, 107, 0.45);
+}
+.tagline {
+  margin: 10px 0 18px;
+  font-size: 17px;
+  opacity: 0.8;
+}
+.instructions {
+  font-size: 15px;
+  line-height: 1.7;
+  opacity: 0.85;
+  margin-bottom: 22px;
+}
+
+.spellbook {
+  display: inline-block;
+  text-align: left;
+  border: 1px solid rgba(211, 166, 37, 0.35);
+  border-radius: 10px;
+  padding: 16px 22px;
+  margin-bottom: 26px;
+  background: rgba(15, 13, 30, 0.55);
+  box-shadow: inset 0 0 30px rgba(0, 0, 0, 0.5);
+}
+.spell-row {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+  padding: 5px 0;
+  font-size: 15px;
+}
+.spell-row .hand { width: 30px; text-align: center; }
+.spell-row .incant {
+  font-family: 'Cinzel', serif;
+  font-weight: 700;
+  color: var(--gold);
+  min-width: 175px;
+  letter-spacing: 1px;
+}
+.spell-row .desc { opacity: 0.65; font-style: italic; font-size: 13.5px; }
+
+.intro-buttons {
+  display: flex;
+  gap: 14px;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+.btn {
+  font-family: 'IM Fell English SC', serif;
+  font-size: 17px;
+  letter-spacing: 1.5px;
+  padding: 13px 26px;
+  border-radius: 8px;
+  border: 1px solid rgba(211, 166, 37, 0.5);
+  background: rgba(20, 17, 38, 0.8);
+  color: var(--parchment);
+  cursor: pointer;
+  transition: all 0.25s ease;
+}
+.btn:hover {
+  border-color: var(--gold-bright);
+  box-shadow: 0 0 18px rgba(211, 166, 37, 0.35);
+  transform: translateY(-1px);
+}
+.btn.primary {
+  background: linear-gradient(160deg, #3a2c0a, #1c1505);
+  color: var(--gold-bright);
+  border-color: var(--gold);
+}
+
+.cam-error {
+  margin-top: 16px;
+  color: #e2786d;
+  font-style: italic;
+  font-size: 14px;
+}
+
+/* ---------- HUD ---------- */
+#hud {
+  position: fixed;
+  top: 16px;
+  right: 16px;
+  z-index: 12;
+  display: flex;
+  gap: 10px;
+}
+.hud-btn {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 1px solid rgba(211, 166, 37, 0.4);
+  background: rgba(15, 13, 30, 0.6);
+  font-size: 19px;
+  cursor: pointer;
+  transition: all 0.25s ease;
+}
+.hud-btn:hover {
+  border-color: var(--gold-bright);
+  box-shadow: 0 0 14px rgba(211, 166, 37, 0.4);
+}
+
+/* ---------- loading ---------- */
+#loading {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(5, 4, 12, 0.85);
+}
+.loading-text {
+  font-family: 'Cinzel', serif;
+  font-size: 22px;
+  letter-spacing: 3px;
+  color: var(--gold);
+  text-shadow: 0 0 16px rgba(211, 166, 37, 0.5);
+}
+.dots::after {
+  content: '';
+  animation: dots 1.5s steps(4) infinite;
+}
+@keyframes dots {
+  0% { content: ''; } 25% { content: '.'; } 50% { content: '..'; } 75% { content: '...'; }
+}
